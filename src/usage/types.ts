@@ -27,6 +27,16 @@ export interface ZenUsageReport {
   readonly reportTimestamp: string | null;
 }
 
+export interface PromptUsage {
+  readonly input: number;
+  readonly output: number;
+  readonly reasoning: number;
+  readonly cache: {
+    readonly read: number;
+    readonly write: number;
+  };
+}
+
 export interface CacheHitMetrics {
   readonly latestReply: number | null;
   readonly session: number | null;
