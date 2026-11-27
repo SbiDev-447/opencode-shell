@@ -1,0 +1,230 @@
+import type { Context } from "@opencode/plugin/tui/context";
+import { describe, expect, it, vi } from "vitest";
+
+import { fetchGoUsage } from "./go";
+import type { GoUsage, UsageResult } from "./types";
+
+const DEFAULT_LOCATION = { directory: "/workspace" };
+const SECONDARY_LOCATION = { directory: "/secondary" };
+
+type LimitsMock = (input: unknown) => Promise<unknown>;
+
+function createContext(
+  limits: LimitsMock,
+  options: { readonly location?: { readonly directory: string } } = {},
+): Context {
+  return {
+    location: options.location,
+    data: {
+      location: {
+        default: () => DEFAULT_LOCATION,
+      },
+    },
+    client: {
+      experimental: {
+        usage: {
+          limits,
+        },
+      },
+    },
+  } as unknown as Context;
+}
+
+function limitsResponse(data: unknown): unknown {
+  return { location: DEFAULT_LOCATION, data };
+}
+
+function meter(
+  overrides: Partial<{ percent: unknown; limited: unknown; resetsAt: unknown }> = {},
+) {
+  return {
+    percent: 10,
+    limited: false,
+    resetsAt: 1_700_000_000_000,
+    ...overrides,
+  };
+}
+
+function ready(result: UsageResult<GoUsage>): Extract<UsageResult<GoUsage>, { status: "ready" }> {
+  if (result.status !== "ready") {
+    throw new Error(`Expected a ready result, received ${result.status}`);
+  }
+
+  return result;
+}
+
+describe("fetchGoUsage", () => {
+  it("maps rolling, weekly, and monthly windows from the official usage limits response", async () => {
+    const limits = vi.fn<LimitsMock>(async () =>
+      limitsResponse({
+        workspace: { id: "workspace-1", usageURL: "https://example.test/usage" },
+        go: {
+          rolling: meter({ percent: 12.5, limited: false, resetsAt: 111 }),
+          weekly: meter({ percent: 40, limited: true, resetsAt: 222 }),
+          monthly: meter({ percent: 0, limited: false, resetsAt: 333 }),
+        },
+        budgets: [
+          {
+            id: "budget-1",
+            limit: 20,
+            spent: 5,
+            scope: "combined",
+            per: "set",
+            coverage: "all",
+            models: [],
+            vendors: [],
+            picked: true,
+            shared: false,
+            resetsAt: 444,
+          },
+        ],
+      }),
+    );
+
+    const result = await fetchGoUsage(createContext(limits));
+
+    expect(limits).toHaveBeenCalledWith({ location: DEFAULT_LOCATION });
+    expect(ready(result).data.windows).toEqual([
+      { kind: "rolling", usedPercent: 12.5, limited: false, resetsAt: 111 },
+      { kind: "weekly", usedPercent: 40, limited: true, resetsAt: 222 },
+      { kind: "monthly", usedPercent: 0, limited: false, resetsAt: 333 },
+    ]);
+  });
+
+  it("does not expose budgets or invent a credit balance", async () => {
+    const limits = vi.fn<LimitsMock>(async () =>
+      limitsResponse({
+        workspace: { id: "workspace-1", usageURL: "https://example.test/usage" },
+        go: {
+          rolling: meter(),
+          weekly: meter(),
+          monthly: meter(),
+        },
+        budgets: [
+          {
+            id: "budget-1",
+            limit: 20,
+            spent: 5,
+            scope: "combined",
+            per: "set",
+            coverage: "all",
+            models: [],
+            vendors: [],
+            picked: true,
+            shared: false,
+            resetsAt: 444,
+          },
+        ],
+      }),
+    );
+
+    const result = ready(await fetchGoUsage(createContext(limits)));
+
+    expect(Object.keys(result.data)).toEqual(["windows"]);
+    expect(JSON.stringify(result.data)).not.toContain("budget-1");
+  });
+
+  it("uses the context location when present and falls back to the default location", async () => {
+    const inputs: unknown[] = [];
+    const limits = vi.fn<LimitsMock>(async (input) => {
+      inputs.push(input);
+      return limitsResponse(null);
+    });
+
+    await fetchGoUsage(createContext(limits, { location: SECONDARY_LOCATION }));
+    await fetchGoUsage(createContext(limits));
+
+    expect(inputs).toEqual([
+      { location: SECONDARY_LOCATION },
+      { location: DEFAULT_LOCATION },
+    ]);
+  });
+
+  it("reports unavailable when the response contains no data", async () => {
+    const limits = vi.fn<LimitsMock>(async () => limitsResponse(null));
+
+    await expect(fetchGoUsage(createContext(limits))).resolves.toEqual({
+      status: "unavailable",
+      reason: "Go usage is not available for this workspace.",
+    });
+  });
+
+  it("reports unavailable when the data has no Go section", async () => {
+    const limits = vi.fn<LimitsMock>(async () =>
+      limitsResponse({
+        workspace: { id: "workspace-1", usageURL: "https://example.test/usage" },
+        budgets: [],
+      }),
+    );
+
+    await expect(fetchGoUsage(createContext(limits))).resolves.toEqual({
+      status: "unavailable",
+      reason: "Go usage is not available for this workspace.",
+    });
+  });
+
+  it("reports unavailable when the Go section has no usable windows", async () => {
+    const limits = vi.fn<LimitsMock>(async () =>
+      limitsResponse({
+        workspace: { id: "workspace-1", usageURL: "https://example.test/usage" },
+        go: {
+          rolling: { limited: false },
+          weekly: null,
+          monthly: { percent: "not-a-number", limited: true, resetsAt: 333 },
+        },
+        budgets: [],
+      }),
+    );
+
+    await expect(fetchGoUsage(createContext(limits))).resolves.toEqual({
+      status: "unavailable",
+      reason: "Go usage is not available for this workspace.",
+    });
+  });
+
+  it("keeps the windows a partial response provides", async () => {
+    const limits = vi.fn<LimitsMock>(async () =>
+      limitsResponse({
+        workspace: { id: "workspace-1", usageURL: "https://example.test/usage" },
+        go: {
+          rolling: meter({ percent: 25, limited: undefined, resetsAt: null }),
+          weekly: { percent: 44, limited: true },
+        },
+        budgets: [],
+      }),
+    );
+
+    const result = ready(await fetchGoUsage(createContext(limits)));
+
+    expect(result.data.windows).toEqual([
+      { kind: "rolling", usedPercent: 25, limited: false, resetsAt: null },
+      { kind: "weekly", usedPercent: 44, limited: true, resetsAt: null },
+    ]);
+  });
+
+  it("returns a generic error state for request failures", async () => {
+    const failure = new Error("401 Unauthorized: Bearer sk-secret-token");
+    const limits = vi.fn<LimitsMock>(async () => {
+      throw failure;
+    });
+
+    const result = await fetchGoUsage(createContext(limits));
+
+    expect(result).toEqual({
+      status: "error",
+      message: "Unable to load Go usage.",
+    });
+    expect(JSON.stringify(result)).not.toContain("sk-secret-token");
+  });
+
+  it("treats non-Error rejections as request failures", async () => {
+    const limits = vi.fn<LimitsMock>(async () => {
+      throw "network down";
+    });
+
+    await expect(fetchGoUsage(createContext(limits))).resolves.toEqual({
+      status: "error",
+      message: "Unable to load Go usage.",
+    });
+  });
+});

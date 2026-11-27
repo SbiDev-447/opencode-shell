@@ -4,6 +4,7 @@ export type UsageResult<T> =
   | { readonly status: "unavailable"; readonly reason: string }
   | { readonly status: "error"; readonly message: string };
 
+/** Go limits: the rolling window is the five-hour limit. */
 export type GoWindowKind = "rolling" | "weekly" | "monthly";
 
 export interface GoWindow {
@@ -14,6 +15,10 @@ export interface GoWindow {
   readonly resetsAt: number | null;
 }
 
+/**
+ * Go usage windows. Official budgets are a separate spend concept and are
+ * intentionally not exposed here as an account or credit balance.
+ */
 export interface GoUsage {
   readonly windows: readonly GoWindow[];
 }
