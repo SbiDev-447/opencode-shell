@@ -63,21 +63,7 @@ describe("fetchGoUsage", () => {
           weekly: meter({ percent: 40, limited: true, resetsAt: 222 }),
           monthly: meter({ percent: 0, limited: false, resetsAt: 333 }),
         },
-        budgets: [
-          {
-            id: "budget-1",
-            limit: 20,
-            spent: 5,
-            scope: "combined",
-            per: "set",
-            coverage: "all",
-            models: [],
-            vendors: [],
-            picked: true,
-            shared: false,
-            resetsAt: 444,
-          },
-        ],
+        budgets: [],
       }),
     );
 
@@ -91,7 +77,7 @@ describe("fetchGoUsage", () => {
     ]);
   });
 
-  it("does not expose budgets or invent a credit balance", async () => {
+  it("retains official Console budgets separately without inventing a balance", async () => {
     const limits = vi.fn<LimitsMock>(async () =>
       limitsResponse({
         workspace: { id: "workspace-1", usageURL: "https://example.test/usage" },
@@ -120,8 +106,101 @@ describe("fetchGoUsage", () => {
 
     const result = ready(await fetchGoUsage(createContext(limits)));
 
-    expect(Object.keys(result.data)).toEqual(["windows"]);
-    expect(JSON.stringify(result.data)).not.toContain("budget-1");
+    expect(result.data.consoleBudgets).toEqual([
+      {
+        id: "budget-1",
+        limitUSD: 20,
+        spentUSD: 5,
+        scope: "combined",
+        coverage: "all",
+        resetsAt: 444,
+      },
+    ]);
+    expect(Object.keys(result.data)).toEqual(["windows", "consoleBudgets"]);
+    expect(result.data).not.toHaveProperty("balance");
+    expect(result.data).not.toHaveProperty("credit");
+  });
+
+  it("skips malformed budgets and keeps the valid ones", async () => {
+    const limits = vi.fn<LimitsMock>(async () =>
+      limitsResponse({
+        workspace: { id: "workspace-1", usageURL: "https://example.test/usage" },
+        go: {
+          rolling: meter(),
+          weekly: meter(),
+          monthly: meter(),
+        },
+        budgets: [
+          { id: "missing-limit", spent: 5, scope: "combined", coverage: "all", resetsAt: 1 },
+          { id: "bad-limit", limit: "20", spent: 5, scope: "each", coverage: "all", resetsAt: 2 },
+          { id: "", limit: 20, spent: 5, scope: "each", coverage: "all", resetsAt: 3 },
+          null,
+          { id: "bad-spent", limit: 20, spent: Number.NaN, scope: "each", coverage: "all" },
+          {
+            id: "budget-kept",
+            limit: 10,
+            spent: 2.5,
+            scope: "each",
+            coverage: "models",
+            resetsAt: 999,
+          },
+          { id: "budget-without-optional-fields", limit: 0, spent: 0 },
+        ],
+      }),
+    );
+
+    const result = ready(await fetchGoUsage(createContext(limits)));
+
+    expect(result.data.consoleBudgets).toEqual([
+      {
+        id: "budget-kept",
+        limitUSD: 10,
+        spentUSD: 2.5,
+        scope: "each",
+        coverage: "models",
+        resetsAt: 999,
+      },
+      {
+        id: "budget-without-optional-fields",
+        limitUSD: 0,
+        spentUSD: 0,
+        scope: null,
+        coverage: null,
+        resetsAt: null,
+      },
+    ]);
+  });
+
+  it("returns budget-only data when no Go windows are available", async () => {
+    const limits = vi.fn<LimitsMock>(async () =>
+      limitsResponse({
+        workspace: { id: "workspace-1", usageURL: "https://example.test/usage" },
+        budgets: [
+          {
+            id: "budget-only",
+            limit: 50,
+            spent: 12,
+            scope: "each",
+            coverage: "all",
+            resetsAt: 555,
+          },
+        ],
+      }),
+    );
+
+    const result = ready(await fetchGoUsage(createContext(limits)));
+
+    expect(result.data.windows).toEqual([]);
+    expect(result.data.consoleBudgets).toEqual([
+      {
+        id: "budget-only",
+        limitUSD: 50,
+        spentUSD: 12,
+        scope: "each",
+        coverage: "all",
+        resetsAt: 555,
+      },
+    ]);
   });
 
   it("uses the context location when present and falls back to the default location", async () => {

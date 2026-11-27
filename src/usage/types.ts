@@ -16,11 +16,26 @@ export interface GoWindow {
 }
 
 /**
- * Go usage windows. Official budgets are a separate spend concept and are
- * intentionally not exposed here as an account or credit balance.
+ * Official Console budget. This is a spend limit, never an account or credit
+ * balance.
+ */
+export interface ConsoleBudget {
+  readonly id: string;
+  readonly limitUSD: number;
+  readonly spentUSD: number;
+  readonly scope: string | null;
+  readonly coverage: string | null;
+  /** Reset time in epoch milliseconds, when the provider reports one. */
+  readonly resetsAt: number | null;
+}
+
+/**
+ * Go usage windows plus official Console budgets. Console budgets are a
+ * separate spend concept and are never an account or credit balance.
  */
 export interface GoUsage {
   readonly windows: readonly GoWindow[];
+  readonly consoleBudgets: readonly ConsoleBudget[];
 }
 
 export type ZenRange = "7d" | "30d" | "90d";

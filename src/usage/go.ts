@@ -1,11 +1,21 @@
 import type { Context } from "@opencode/plugin/tui/context";
 
-import type { GoUsage, GoWindow, GoWindowKind, UsageResult } from "./types";
+import type {
+  ConsoleBudget,
+  GoUsage,
+  GoWindow,
+  GoWindowKind,
+  UsageResult,
+} from "./types";
 
 const UNAVAILABLE_REASON = "Go usage is not available for this workspace.";
 const REQUEST_ERROR_MESSAGE = "Unable to load Go usage.";
 
 const WINDOW_KINDS: readonly GoWindowKind[] = ["rolling", "weekly", "monthly"];
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
 
 function normalizeWindow(kind: GoWindowKind, meter: unknown): GoWindow | null {
   if (meter === null || typeof meter !== "object") {
@@ -18,7 +28,7 @@ function normalizeWindow(kind: GoWindowKind, meter: unknown): GoWindow | null {
     readonly resetsAt?: unknown;
   };
 
-  if (typeof candidate.percent !== "number" || !Number.isFinite(candidate.percent)) {
+  if (!isFiniteNumber(candidate.percent)) {
     return null;
   }
 
@@ -26,11 +36,50 @@ function normalizeWindow(kind: GoWindowKind, meter: unknown): GoWindow | null {
     kind,
     usedPercent: candidate.percent,
     limited: candidate.limited === true,
-    resetsAt:
-      typeof candidate.resetsAt === "number" && Number.isFinite(candidate.resetsAt)
-        ? candidate.resetsAt
-        : null,
+    resetsAt: isFiniteNumber(candidate.resetsAt) ? candidate.resetsAt : null,
   };
+}
+
+function normalizeBudget(budget: unknown): ConsoleBudget | null {
+  if (budget === null || typeof budget !== "object") {
+    return null;
+  }
+
+  const candidate = budget as {
+    readonly id?: unknown;
+    readonly limit?: unknown;
+    readonly spent?: unknown;
+    readonly scope?: unknown;
+    readonly coverage?: unknown;
+    readonly resetsAt?: unknown;
+  };
+
+  if (typeof candidate.id !== "string" || candidate.id.length === 0) {
+    return null;
+  }
+
+  if (!isFiniteNumber(candidate.limit) || !isFiniteNumber(candidate.spent)) {
+    return null;
+  }
+
+  return {
+    id: candidate.id,
+    limitUSD: candidate.limit,
+    spentUSD: candidate.spent,
+    scope: typeof candidate.scope === "string" ? candidate.scope : null,
+    coverage: typeof candidate.coverage === "string" ? candidate.coverage : null,
+    resetsAt: isFiniteNumber(candidate.resetsAt) ? candidate.resetsAt : null,
+  };
+}
+
+function normalizeBudgets(budgets: unknown): readonly ConsoleBudget[] {
+  if (!Array.isArray(budgets)) {
+    return [];
+  }
+
+  return budgets
+    .map(normalizeBudget)
+    .filter((budget): budget is ConsoleBudget => budget !== null);
 }
 
 export async function fetchGoUsage(context: Context): Promise<UsageResult<GoUsage>> {
@@ -44,24 +93,25 @@ export async function fetchGoUsage(context: Context): Promise<UsageResult<GoUsag
     return { status: "error", message: REQUEST_ERROR_MESSAGE };
   }
 
-  const go = response?.data?.go;
+  const data = response?.data;
 
-  if (go === null || go === undefined) {
+  if (data === null || data === undefined) {
     return { status: "unavailable", reason: UNAVAILABLE_REASON };
   }
 
-  const meters = go as Partial<Record<GoWindowKind, unknown>>;
+  const meters = (data.go ?? {}) as Partial<Record<GoWindowKind, unknown>>;
   const windows = WINDOW_KINDS.map((kind) => normalizeWindow(kind, meters[kind])).filter(
     (window): window is GoWindow => window !== null,
   );
+  const consoleBudgets = normalizeBudgets(data.budgets);
 
-  if (windows.length === 0) {
+  if (windows.length === 0 && consoleBudgets.length === 0) {
     return { status: "unavailable", reason: UNAVAILABLE_REASON };
   }
 
   return {
     status: "ready",
-    data: { windows },
+    data: { windows, consoleBudgets },
     fetchedAt: Date.now(),
   };
 }
