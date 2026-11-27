@@ -1,0 +1,39 @@
+export type UsageResult<T> =
+  | { readonly status: "loading" }
+  | { readonly status: "ready"; readonly data: T; readonly fetchedAt: number }
+  | { readonly status: "unavailable"; readonly reason: string }
+  | { readonly status: "error"; readonly message: string };
+
+export type GoWindowKind = "rolling" | "weekly" | "monthly";
+
+export interface GoWindow {
+  readonly kind: GoWindowKind;
+  readonly usedPercent: number;
+  readonly limited: boolean;
+  /** Reset time in epoch milliseconds, when the provider reports one. */
+  readonly resetsAt: number | null;
+}
+
+export interface GoUsage {
+  readonly windows: readonly GoWindow[];
+}
+
+export type ZenRange = "7d" | "30d" | "90d";
+
+export interface ZenUsageReport {
+  readonly range: ZenRange;
+  readonly totalSpendUSD: number | null;
+  /** Report timestamp in ISO 8601 form, when the report provides one. */
+  readonly reportTimestamp: string | null;
+}
+
+export interface CacheHitMetrics {
+  readonly latestReply: number | null;
+  readonly session: number | null;
+}
+
+export interface UsageSidebarState {
+  readonly go: UsageResult<GoUsage>;
+  readonly zen: UsageResult<ZenUsageReport>;
+  readonly cache: CacheHitMetrics;
+}
