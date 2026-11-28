@@ -187,9 +187,15 @@ describe.skipIf(!HEADLESS_TUI_AVAILABLE)("usage sidebar TUI smoke", () => {
     try {
       const frame = await testSetup.waitForFrame(
         (current) =>
-          current.includes("5h window: 12.3% used") &&
-          current.includes("Weekly: 24.0% used") &&
-          current.includes("Monthly: 41.5% used") &&
+          current.includes("5h window") &&
+          current.includes("Used: 12.3%") &&
+          current.includes("Reset: 2026-11-27 20:00Z") &&
+          current.includes("Weekly") &&
+          current.includes("Used: 24.0%") &&
+          current.includes("Reset: 2026-12-01 00:00Z") &&
+          current.includes("Monthly") &&
+          current.includes("Used: 41.5%") &&
+          current.includes("Reset: 2026-12-31 00:00Z") &&
           current.includes("Console budget team: $4.00 / $20.00 (combined, all)") &&
           current.includes("Zen: not available") &&
           current.includes("Cache hit latest reply: 70.0%") &&
@@ -208,10 +214,10 @@ describe.skipIf(!HEADLESS_TUI_AVAILABLE)("usage sidebar TUI smoke", () => {
       await testSetup.mockMouse.click(refreshColumn, refreshRow);
 
       const refreshedFrame = await testSetup.waitForFrame((current) =>
-        current.includes("5h window: 55.5% used"),
+        current.includes("Used: 55.5%"),
       );
 
-      expect(refreshedFrame).toContain("5h window: 55.5% used");
+      expect(refreshedFrame).toContain("Used: 55.5%");
       expect(limits).toHaveBeenCalledTimes(2);
     } finally {
       await testSetup.dispose();

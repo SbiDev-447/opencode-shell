@@ -82,9 +82,15 @@ from the array.
 ```text
 Usage
 Go
-5h window: 12.3% used · resets 2026-11-27 20:00Z
-Weekly: 24.0% used · resets 2026-12-01 00:00Z
-Monthly: 41.5% used · resets 2026-12-31 00:00Z
+5h window
+Used: 12.3%
+Reset: 2026-11-27 20:00Z
+Weekly
+Used: 24.0%
+Reset: 2026-12-01 00:00Z
+Monthly
+Used: 41.5%
+Reset: 2026-12-31 00:00Z
 Console budget team: $4.00 / $20.00 (combined, all) · resets 2026-12-01 00:00Z
 Zen: not available
 Cache hit latest reply: 70.0%

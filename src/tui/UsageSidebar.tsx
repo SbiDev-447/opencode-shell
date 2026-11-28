@@ -39,10 +39,14 @@ function formatReset(resetsAt: number | null): string {
   return resetsAt === null ? "" : ` · resets ${formatTimestamp(resetsAt)}`;
 }
 
-function describeWindow(window: GoWindow): string {
+function describeWindow(window: GoWindow): readonly string[] {
   const limited = window.limited ? " (limit reached)" : "";
 
-  return `${WINDOW_LABELS[window.kind]}: ${window.usedPercent.toFixed(1)}% used${limited}${formatReset(window.resetsAt)}`;
+  return [
+    WINDOW_LABELS[window.kind],
+    `Used: ${window.usedPercent.toFixed(1)}%${limited}`,
+    `Reset: ${window.resetsAt === null ? MISSING_VALUE : formatTimestamp(window.resetsAt)}`,
+  ];
 }
 
 function describeBudget(budget: ConsoleBudget): string {
@@ -60,7 +64,7 @@ function describeGoData(usage: GoUsage): readonly string[] {
   }
 
   for (const window of usage.windows) {
-    lines.push(describeWindow(window));
+    lines.push(...describeWindow(window));
   }
 
   for (const budget of usage.consoleBudgets) {
