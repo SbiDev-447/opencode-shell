@@ -26,6 +26,8 @@ interface HarnessOptions {
   readonly sessionGet?: SessionGetMock;
   readonly messageList?: MessageListMock;
   readonly messageGet?: MessageGetMock;
+  readonly location?: { readonly directory: string };
+  readonly memory?: Map<string, object>;
 }
 
 function promptTokens(input: number, read: number, write: number) {
@@ -73,7 +75,8 @@ function defaultMessageGet(): Promise<unknown> {
 
 function createHarness(options: HarnessOptions = {}) {
   const handlers = new Map<string, Set<(event: unknown) => void>>();
-  const memoryValues = new Map<string, object>();
+  const memoryValues = options.memory ?? new Map<string, object>();
+  const location = options.location ?? { directory: "/workspace" };
 
   const limits = vi.fn<LimitsMock>(options.limits ?? defaultLimits);
   const sessionGet = vi.fn<SessionGetMock>(options.sessionGet ?? defaultSessionGet);
@@ -81,8 +84,9 @@ function createHarness(options: HarnessOptions = {}) {
   const messageGet = vi.fn<MessageGetMock>(options.messageGet ?? defaultMessageGet);
 
   const context = {
+    location,
     data: {
-      location: { default: () => ({ directory: "/workspace" }) },
+      location: { default: () => location },
       on: (type: string, handler: (event: unknown) => void) => {
         const registered = handlers.get(type) ?? new Set<(event: unknown) => void>();
         registered.add(handler);
@@ -209,12 +213,13 @@ describe("createRefreshCoordinator", () => {
     await vi.advanceTimersByTimeAsync(FRESHNESS_WINDOW_MS);
 
     const third = create(harness.context);
-    expect(third.getState().go.status).toBe("loading");
+    expect(third.getState().go.status).toBe("stale");
 
     third.start();
     await settle();
 
     expect(harness.limits).toHaveBeenCalledTimes(2);
+    expect(third.getState().go.status).toBe("ready");
   });
 
   it("refreshes on demand even when the snapshot is still fresh", async () => {
@@ -323,6 +328,137 @@ describe("createRefreshCoordinator", () => {
     expect(staleState.go.fetchedAt).toBe(fetchedAt);
     expect(staleState.go.reason).toContain("Go usage");
     expect(staleState.zen.status).toBe("unavailable");
+  });
+
+  it("restores an expired snapshot as stale and keeps it after a failed refresh", async () => {
+    let attempt = 0;
+    const harness = createHarness({
+      limits: async () => {
+        attempt += 1;
+
+        if (attempt === 1) {
+          return goResponse(12);
+        }
+
+        throw new Error("network down");
+      },
+    });
+
+    const first = create(harness.context);
+    first.start();
+    await settle();
+
+    const readyState = first.getState().go;
+
+    if (readyState.status !== "ready") {
+      throw new Error(`Expected ready Go usage, received ${readyState.status}`);
+    }
+
+    const originalData = readyState.data;
+    const fetchedAt = readyState.fetchedAt;
+    first.stop();
+
+    await vi.advanceTimersByTimeAsync(FRESHNESS_WINDOW_MS + 1);
+
+    const second = create(harness.context);
+    const restored = second.getState().go;
+
+    expect(restored.status).toBe("stale");
+
+    if (restored.status !== "stale") {
+      throw new Error("Expected a stale restored snapshot");
+    }
+
+    expect(restored.data).toEqual(originalData);
+    expect(restored.fetchedAt).toBe(fetchedAt);
+
+    second.start();
+    await settle();
+
+    const failed = second.getState().go;
+
+    expect(failed.status).toBe("stale");
+
+    if (failed.status !== "stale") {
+      throw new Error("Expected stale Go usage after the failed refresh");
+    }
+
+    expect(failed.data).toEqual(originalData);
+    expect(failed.fetchedAt).toBe(fetchedAt);
+    expect(failed.reason).toContain("Go usage");
+    expect(harness.limits).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears the cached snapshot when a provider reports unavailable", async () => {
+    let unavailable = false;
+    const harness = createHarness({
+      limits: async () =>
+        unavailable
+          ? { location: { directory: "/workspace" }, data: null }
+          : goResponse(12),
+    });
+    const first = create(harness.context);
+
+    first.start();
+    await settle();
+
+    expect(first.getState().go.status).toBe("ready");
+
+    unavailable = true;
+    await first.refreshNow();
+
+    expect(first.getState().go.status).toBe("unavailable");
+    first.stop();
+
+    const second = create(harness.context);
+
+    expect(second.getState().go.status).toBe("loading");
+
+    second.start();
+    await settle();
+
+    expect(harness.limits).toHaveBeenCalledTimes(3);
+    expect(second.getState().go.status).toBe("unavailable");
+  });
+
+  it("does not reuse provider memory across different location directories", async () => {
+    const memory = new Map<string, object>();
+    const workspaceHarness = createHarness({
+      memory,
+      location: { directory: "/workspace" },
+    });
+    const workspaceCoordinator = create(workspaceHarness.context);
+
+    workspaceCoordinator.start();
+    await settle();
+    workspaceCoordinator.stop();
+
+    expect(workspaceHarness.limits).toHaveBeenCalledTimes(1);
+
+    const secondaryHarness = createHarness({
+      memory,
+      location: { directory: "/secondary" },
+    });
+    const secondaryCoordinator = create(secondaryHarness.context);
+
+    expect(secondaryCoordinator.getState().go.status).toBe("loading");
+
+    secondaryCoordinator.start();
+    await settle();
+
+    expect(secondaryHarness.limits).toHaveBeenCalledTimes(1);
+    expect(secondaryHarness.limits).toHaveBeenCalledWith(
+      { location: { directory: "/secondary" } },
+      { signal: expect.any(AbortSignal) },
+    );
+
+    const workspaceRemountHarness = createHarness({
+      memory,
+      location: { directory: "/workspace" },
+    });
+    const workspaceRemount = create(workspaceRemountHarness.context);
+
+    expect(workspaceRemount.getState().go.status).toBe("ready");
   });
 
   it("reports an error when a refresh fails before any usable snapshot exists", async () => {

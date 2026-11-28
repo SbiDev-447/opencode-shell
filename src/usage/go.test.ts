@@ -171,6 +171,64 @@ describe("fetchGoUsage", () => {
     ]);
   });
 
+  it("sanitizes budget identifiers and accepts only documented scope and coverage values", async () => {
+    const longId = "x".repeat(100);
+    const limits = vi.fn<LimitsMock>(async () =>
+      limitsResponse({
+        workspace: { id: "workspace-1", usageURL: "https://example.test/usage" },
+        go: {
+          rolling: meter(),
+          weekly: meter(),
+          monthly: meter(),
+        },
+        budgets: [
+          {
+            id: "\u001b[31m team \u001b[0m\n",
+            limit: 10,
+            spent: 1,
+            scope: "each",
+            coverage: "all",
+          },
+          {
+            id: `  ${longId}  `,
+            limit: 20,
+            spent: 2,
+            scope: "workspace",
+            coverage: "monthly",
+          },
+          {
+            id: "\u0000\u0007",
+            limit: 30,
+            spent: 3,
+            scope: "each",
+            coverage: "all",
+          },
+        ],
+      }),
+    );
+
+    const result = ready(await fetchGoUsage(createContext(limits)));
+
+    expect(result.data.consoleBudgets).toEqual([
+      {
+        id: "team",
+        limitUSD: 10,
+        spentUSD: 1,
+        scope: "each",
+        coverage: "all",
+        resetsAt: null,
+      },
+      {
+        id: longId.slice(0, 80),
+        limitUSD: 20,
+        spentUSD: 2,
+        scope: null,
+        coverage: null,
+        resetsAt: null,
+      },
+    ]);
+  });
+
   it("returns budget-only data when no Go windows are available", async () => {
     const limits = vi.fn<LimitsMock>(async () =>
       limitsResponse({

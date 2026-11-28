@@ -22,6 +22,12 @@ export interface GoWindow {
   readonly resetsAt: number | null;
 }
 
+/** Budget scope as documented by the official usage limits schema. */
+export type ConsoleBudgetScope = "each" | "combined";
+
+/** Budget coverage as documented by the official usage limits schema. */
+export type ConsoleBudgetCoverage = "all" | "models";
+
 /**
  * Official Console budget. This is a spend limit, never an account or credit
  * balance.
@@ -30,8 +36,8 @@ export interface ConsoleBudget {
   readonly id: string;
   readonly limitUSD: number;
   readonly spentUSD: number;
-  readonly scope: string | null;
-  readonly coverage: string | null;
+  readonly scope: ConsoleBudgetScope | null;
+  readonly coverage: ConsoleBudgetCoverage | null;
   /** Reset time in epoch milliseconds, when the provider reports one. */
   readonly resetsAt: number | null;
 }

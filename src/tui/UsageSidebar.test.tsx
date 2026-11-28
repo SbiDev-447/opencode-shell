@@ -2,7 +2,9 @@ import type { Context, SlotClaim } from "@opencode/plugin/tui/context";
 import { testRender } from "@opentui/solid";
 import { describe, expect, it, vi } from "vitest";
 
+import type { GoUsage } from "../usage/types";
 import plugin from "./index";
+import { describeGo } from "./UsageSidebar";
 
 const SESSION_ID = "session-smoke";
 const BUN_RUNTIME = (process.versions as NodeJS.ProcessVersions & { readonly bun?: string }).bun;
@@ -39,6 +41,24 @@ function goResponse(rollingPercent: number): unknown {
       budgets: [
         {
           id: "team",
+          limit: 20,
+          spent: 4,
+          scope: "combined",
+          coverage: "all",
+          resetsAt: Date.UTC(2026, 11, 1, 0, 0),
+        },
+      ],
+    },
+  };
+}
+
+function budgetOnlyResponse(): unknown {
+  return {
+    location: { directory: "/workspace" },
+    data: {
+      budgets: [
+        {
+          id: "team-budget",
           limit: 20,
           spent: 4,
           scope: "combined",
@@ -122,6 +142,30 @@ function createMockContext(limits: ReturnType<typeof vi.fn>) {
   };
 }
 
+describe("usage sidebar line formatting", () => {
+  it("labels budget-only data as Go unavailable while keeping the Console budget", () => {
+    const data: GoUsage = {
+      windows: [],
+      consoleBudgets: [
+        {
+          id: "team-budget",
+          limitUSD: 20,
+          spentUSD: 4,
+          scope: "combined",
+          coverage: "all",
+          resetsAt: null,
+        },
+      ],
+    };
+
+    expect(describeGo({ status: "ready", data, fetchedAt: Date.UTC(2026, 10, 27) })).toEqual([
+      "Go",
+      "Go: not available",
+      "Console budget team-budget: $4.00 / $20.00 (combined, all)",
+    ]);
+  });
+});
+
 describe.skipIf(!HEADLESS_TUI_AVAILABLE)("usage sidebar TUI smoke", () => {
   it("renders the assigned sidebar slot, mocked usage, both cache rates, and refreshes on click", async () => {
     const limits = vi
@@ -169,6 +213,33 @@ describe.skipIf(!HEADLESS_TUI_AVAILABLE)("usage sidebar TUI smoke", () => {
 
       expect(refreshedFrame).toContain("5h window: 55.5% used");
       expect(limits).toHaveBeenCalledTimes(2);
+    } finally {
+      await testSetup.dispose();
+      cleanup?.();
+    }
+  });
+
+  it("renders Go as unavailable when the response only contains Console budgets", async () => {
+    const limits = vi.fn().mockResolvedValue(budgetOnlyResponse());
+    const { context, getClaim } = createMockContext(limits);
+
+    const cleanup = await plugin.setup(context);
+    const testSetup = await testRender(
+      () => getClaim().render({ sessionID: SESSION_ID }),
+      { width: 120, height: 30 },
+    );
+
+    try {
+      const frame = await testSetup.waitForFrame(
+        (current) =>
+          current.includes("Go: not available") &&
+          current.includes("Console budget team-budget: $4.00 / $20.00 (combined, all)"),
+      );
+
+      expect(frame).toContain("Go: not available");
+      expect(frame).toContain(
+        "Console budget team-budget: $4.00 / $20.00 (combined, all)",
+      );
     } finally {
       await testSetup.dispose();
       cleanup?.();

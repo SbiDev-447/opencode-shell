@@ -110,7 +110,11 @@ percentage used, an optional limit-reached flag, and an optional reset time.
   is treated as a normal unavailable or error state rather than invented data.
 - Console budgets returned in the same response are shown separately as
   **Console budget** entries with their identifier, spend, limit, scope,
-  coverage, and reset time when available.
+  coverage, and reset time when available. Budget identifiers are stripped of
+  control/ANSI sequences and capped at 80 characters, and only the documented
+  `scope` and `coverage` values are displayed.
+- When a response contains Console budgets but no Go windows, the budgets stay
+  visible and the Go allowance is explicitly reported as `Go: not available`.
 - A Console budget is a spend limit. It is **not** a Go credit, Go account
   balance, or wallet balance. The plugin never presents it as one.
 - The plugin never reads credential files or asks for an API key. Requests are
@@ -147,11 +151,16 @@ values.
   mounted**. When the sidebar is hidden or unmounted, OpenCode disposes the
   component, the interval is cleared, and in-flight requests are aborted.
 - When the sidebar opens or remounts, a provider snapshot younger than
-  **15 seconds** is reused instead of fetching again.
+  **15 seconds** is reused instead of fetching again. An older snapshot is
+  restored as `(stale)` and triggers an immediate refresh.
 - The `[refresh]` control forces a refresh of both providers. Concurrent
   refreshes are coalesced into one request.
-- Failed refreshes retain the previous successful data as `(stale)`; successful
-  refreshes replace both the displayed data and the in-memory snapshot.
+- Failed refreshes retain the previous successful data as `(stale)` and keep its
+  original last-updated timestamp, even when that snapshot is older than the
+  15-second reuse window; successful refreshes replace both the displayed data
+  and the in-memory snapshot.
+- An authoritative `unavailable` response clears that provider's cached
+  snapshot, so a remount cannot restore older data as current.
 - Cache values update independently from provider polling, so unavailable Go or
   Zen data never hides the cache metrics.
 
@@ -230,11 +239,13 @@ credentials, call provider APIs, or start a model request.
   OpenCode v2.4.2 normally applies valid configuration changes live; restart the
   TUI only if the change is not picked up.
 - **`Go: not available`:** the experimental usage endpoint returned no usable
-  Go data for the current workspace/location, or the workspace has no Go usage
-  to report.
+  Go allowance windows for the current workspace/location, or the workspace has
+  no Go usage to report. Console budgets from the same response may still be
+  shown separately.
 - **`Zen: not available`:** expected with the documented TUI authentication, as
   described above.
 - **Both cache values show `—`:** no assistant token data or accumulated session
   token data is available yet, or the prompt-token denominator is zero.
-- **Values are labeled `(stale)`:** the most recent refresh failed, so the last
-  successful snapshot is retained and timestamped.
+- **Values are labeled `(stale)`:** the most recent refresh failed or the cached
+  snapshot is older than the 15-second reuse window, so the last successful
+  snapshot is retained and timestamped while a refresh runs.

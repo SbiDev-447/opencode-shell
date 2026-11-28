@@ -53,7 +53,15 @@ function describeBudget(budget: ConsoleBudget): string {
 }
 
 function describeGoData(usage: GoUsage): readonly string[] {
-  const lines = usage.windows.map(describeWindow);
+  const lines: string[] = [];
+
+  if (usage.windows.length === 0 && usage.consoleBudgets.length > 0) {
+    lines.push("Go: not available");
+  }
+
+  for (const window of usage.windows) {
+    lines.push(describeWindow(window));
+  }
 
   for (const budget of usage.consoleBudgets) {
     lines.push(describeBudget(budget));
@@ -62,7 +70,7 @@ function describeGoData(usage: GoUsage): readonly string[] {
   return lines.length > 0 ? lines : ["No usage reported"];
 }
 
-function describeGo(result: UsageResult<GoUsage>): readonly string[] {
+export function describeGo(result: UsageResult<GoUsage>): readonly string[] {
   switch (result.status) {
     case "loading":
       return ["Go: loading"];

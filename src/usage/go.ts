@@ -2,6 +2,8 @@ import type { Context } from "@opencode/plugin/tui/context";
 
 import type {
   ConsoleBudget,
+  ConsoleBudgetCoverage,
+  ConsoleBudgetScope,
   GoUsage,
   GoWindow,
   GoWindowKind,
@@ -12,9 +14,34 @@ const UNAVAILABLE_REASON = "Go usage is not available for this workspace.";
 const REQUEST_ERROR_MESSAGE = "Unable to load Go usage.";
 
 const WINDOW_KINDS: readonly GoWindowKind[] = ["rolling", "weekly", "monthly"];
+const MAX_BUDGET_ID_LENGTH = 80;
+const ANSI_ESCAPE_PATTERN =
+  /\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\[[0-?]*[ -/]*[@-~])/g;
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f-\u009f]/g;
+
+type ResolvedLocation = NonNullable<Context["location"]>;
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
+}
+
+export function resolveLocation(context: Context): ResolvedLocation {
+  return context.location ?? context.data.location.default();
+}
+
+function sanitizeBudgetId(value: string): string {
+  const withoutAnsi = value.replace(ANSI_ESCAPE_PATTERN, "");
+  const withoutControls = withoutAnsi.replace(CONTROL_CHARACTER_PATTERN, "").trim();
+
+  return Array.from(withoutControls).slice(0, MAX_BUDGET_ID_LENGTH).join("");
+}
+
+function normalizeScope(value: unknown): ConsoleBudgetScope | null {
+  return value === "each" || value === "combined" ? value : null;
+}
+
+function normalizeCoverage(value: unknown): ConsoleBudgetCoverage | null {
+  return value === "all" || value === "models" ? value : null;
 }
 
 function normalizeWindow(kind: GoWindowKind, meter: unknown): GoWindow | null {
@@ -54,7 +81,13 @@ function normalizeBudget(budget: unknown): ConsoleBudget | null {
     readonly resetsAt?: unknown;
   };
 
-  if (typeof candidate.id !== "string" || candidate.id.length === 0) {
+  if (typeof candidate.id !== "string") {
+    return null;
+  }
+
+  const id = sanitizeBudgetId(candidate.id);
+
+  if (id.length === 0) {
     return null;
   }
 
@@ -63,11 +96,11 @@ function normalizeBudget(budget: unknown): ConsoleBudget | null {
   }
 
   return {
-    id: candidate.id,
+    id,
     limitUSD: candidate.limit,
     spentUSD: candidate.spent,
-    scope: typeof candidate.scope === "string" ? candidate.scope : null,
-    coverage: typeof candidate.coverage === "string" ? candidate.coverage : null,
+    scope: normalizeScope(candidate.scope),
+    coverage: normalizeCoverage(candidate.coverage),
     resetsAt: isFiniteNumber(candidate.resetsAt) ? candidate.resetsAt : null,
   };
 }
@@ -85,9 +118,8 @@ function normalizeBudgets(budgets: unknown): readonly ConsoleBudget[] {
 export async function fetchGoUsage(
   context: Context,
   signal?: AbortSignal,
+  location: ResolvedLocation = resolveLocation(context),
 ): Promise<UsageResult<GoUsage>> {
-  const location = context.location ?? context.data.location.default();
-
   let response: Awaited<ReturnType<typeof context.client.experimental.usage.limits>>;
 
   try {

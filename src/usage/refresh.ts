@@ -1,7 +1,7 @@
 import type { Context } from "@opencode/plugin/tui/context";
 
 import { cacheHitPercent } from "./cache-hit";
-import { fetchGoUsage } from "./go";
+import { fetchGoUsage, resolveLocation } from "./go";
 import type {
   CacheHitMetrics,
   GoUsage,
@@ -16,9 +16,10 @@ import { fetchZenUsage } from "./zen";
 export const POLL_INTERVAL_MS = 180_000;
 export const FRESHNESS_WINDOW_MS = 15_000;
 
-const MEMORY_KEY = "usage-sidebar";
+const MEMORY_KEY_PREFIX = "usage-sidebar";
 const MESSAGE_SCAN_LIMIT = 200;
 const ZEN_RANGE: ZenRange = "30d";
+const STALE_REFRESH_PENDING_REASON = "Refreshing usage.";
 const GO_REFRESH_ERROR_REASON = "Unable to refresh Go usage.";
 const ZEN_REFRESH_ERROR_REASON = "Unable to refresh Zen usage.";
 
@@ -96,20 +97,35 @@ function initialProviderResult<T>(
   snapshot: ProviderSnapshot<T> | null,
   now: number,
 ): UsageResult<T> {
-  if (snapshot !== null && isFresh(snapshot, now)) {
+  if (snapshot === null) {
+    return { status: "loading" };
+  }
+
+  if (isFresh(snapshot, now)) {
     return { status: "ready", data: snapshot.data, fetchedAt: snapshot.fetchedAt };
   }
 
-  return { status: "loading" };
+  // An expired snapshot is still the last known value: show it as stale while
+  // the coordinator starts a refresh instead of discarding it for "loading".
+  return {
+    status: "stale",
+    data: snapshot.data,
+    fetchedAt: snapshot.fetchedAt,
+    reason: STALE_REFRESH_PENDING_REASON,
+  };
 }
 
 export function createRefreshCoordinator(
   context: Context,
   sessionID: string,
 ): RefreshCoordinator {
-  const [memory, updateMemory] = context.storage.memory<UsageMemory>(MEMORY_KEY, {
-    initial: { go: null, zen: null },
-  });
+  const location = resolveLocation(context);
+  const [memory, updateMemory] = context.storage.memory<UsageMemory>(
+    `${MEMORY_KEY_PREFIX}:${location.directory}`,
+    {
+      initial: { go: null, zen: null },
+    },
+  );
 
   let state: UsageSidebarState = {
     go: initialProviderResult(memory.go, Date.now()),
@@ -144,16 +160,20 @@ export function createRefreshCoordinator(
     return snapshot !== null && isFresh(snapshot, Date.now());
   }
 
-  function persistReadyResults(
+  function persistProviderResults(
     go: UsageResult<GoUsage>,
     zen: UsageResult<ZenUsageReport>,
   ): void {
     updateMemory((draft) => {
       if (go.status === "ready") {
         draft.go = { data: go.data, fetchedAt: go.fetchedAt };
+      } else if (go.status === "unavailable") {
+        draft.go = null;
       }
       if (zen.status === "ready") {
         draft.zen = { data: zen.data, fetchedAt: zen.fetchedAt };
+      } else if (zen.status === "unavailable") {
+        draft.zen = null;
       }
     });
   }
@@ -269,7 +289,7 @@ export function createRefreshCoordinator(
     const run = (async () => {
       const [goResult, zenResult] = await Promise.allSettled([
         fetchGo
-          ? fetchGoUsage(context, signal)
+          ? fetchGoUsage(context, signal, location)
           : Promise.resolve<UsageResult<GoUsage> | null>(null),
         fetchZen
           ? fetchZenUsage(context, ZEN_RANGE)
@@ -296,7 +316,7 @@ export function createRefreshCoordinator(
           ? state.zen
           : withStaleFallback(previousZen, zen, ZEN_REFRESH_ERROR_REASON);
 
-      persistReadyResults(nextGo, nextZen);
+      persistProviderResults(nextGo, nextZen);
       publish({ ...state, go: nextGo, zen: nextZen });
     })();
 
