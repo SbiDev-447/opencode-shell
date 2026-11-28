@@ -38,10 +38,18 @@ export interface GoUsage {
   readonly consoleBudgets: readonly ConsoleBudget[];
 }
 
+/** Report range supported by the official Zen usage export. */
 export type ZenRange = "7d" | "30d" | "90d";
 
+/**
+ * Zen spend report produced by the official 7d/30d/90d CSV export. That export
+ * requires a Console `oc_sk_...` API key with Usage Read, which is unavailable
+ * through the documented TUI authentication; adapters therefore return
+ * `unavailable` instead of populating this report.
+ */
 export interface ZenUsageReport {
   readonly range: ZenRange;
+  /** Spend reported by the export, never a credit or account balance. */
   readonly totalSpendUSD: number | null;
   /** Report timestamp in ISO 8601 form, when the report provides one. */
   readonly reportTimestamp: string | null;
