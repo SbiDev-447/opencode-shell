@@ -41,8 +41,8 @@ function goResponse(rollingPercent: number): unknown {
           id: "team",
           limit: 20,
           spent: 4,
-          scope: "workspace",
-          coverage: "monthly",
+          scope: "combined",
+          coverage: "all",
           resetsAt: Date.UTC(2026, 11, 1, 0, 0),
         },
       ],
@@ -146,7 +146,7 @@ describe.skipIf(!HEADLESS_TUI_AVAILABLE)("usage sidebar TUI smoke", () => {
           current.includes("5h window: 12.3% used") &&
           current.includes("Weekly: 24.0% used") &&
           current.includes("Monthly: 41.5% used") &&
-          current.includes("Console budget team: $4.00 / $20.00 (workspace, monthly)") &&
+          current.includes("Console budget team: $4.00 / $20.00 (combined, all)") &&
           current.includes("Zen: not available") &&
           current.includes("Cache hit latest reply: 70.0%") &&
           current.includes("Cache hit session: 60.0%"),

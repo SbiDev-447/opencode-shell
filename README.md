@@ -85,7 +85,7 @@ Go
 5h window: 12.3% used · resets 2026-11-27 20:00Z
 Weekly: 24.0% used · resets 2026-12-01 00:00Z
 Monthly: 41.5% used · resets 2026-12-31 00:00Z
-Console budget team: $4.00 / $20.00 (workspace) · resets 2026-12-01 00:00Z
+Console budget team: $4.00 / $20.00 (combined, all) · resets 2026-12-01 00:00Z
 Zen: not available
 Cache hit latest reply: 70.0%
 Cache hit session: 62.5%
@@ -197,9 +197,11 @@ pnpm test:watch
 There is no build step, linter, or formatter configured. The entrypoint is
 loaded as TSX by the host.
 
-The headless TUI smoke test uses OpenTUI's `testRender`, whose native library
-requires Bun `>=1.3.14` or Node.js `>=26.4.0`. Run it with a supported Bun
-runtime:
+The headless TUI smoke test uses OpenTUI's `testRender` and is gated on
+`process.versions.bun`. It therefore runs under Bun `>=1.3.14`, or the embedded
+Bun in the OpenCode binary, and ordinary Node.js runs skip it. OpenTUI's native
+library also declares Node.js `>=26.4.0` support, but this test's Node gate is
+not enabled or verified. Run the smoke with a supported Bun runtime:
 
 ```sh
 bun ./node_modules/vitest/vitest.mjs run src/tui/UsageSidebar.test.tsx
@@ -212,8 +214,10 @@ command:
 BUN_BE_BUN=1 opencode ./node_modules/vitest/vitest.mjs run src/tui/UsageSidebar.test.tsx
 ```
 
-On an older Node.js runtime, the full Vitest run skips only that headless TUI
-smoke and still runs the remaining tests.
+Ordinary Node.js runs skip only that headless TUI smoke and still run the
+remaining tests, including on Node.js versions that may otherwise satisfy
+OpenTUI's native requirement. Enabling the Node gate would require a code change
+and verification first.
 
 Tests run with mocked OpenCode contexts and token data. They do not read
 credentials, call provider APIs, or start a model request.
