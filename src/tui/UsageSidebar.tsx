@@ -16,9 +16,9 @@ import type {
 const MISSING_VALUE = "—";
 
 const WINDOW_LABELS: Readonly<Record<GoWindowKind, string>> = {
-  rolling: "5h window",
-  weekly: "Weekly",
-  monthly: "Monthly",
+  rolling: " 5h Window:",
+  weekly: " Weekly:",
+  monthly: " Monthly:",
 };
 
 function formatPercent(value: number | null): string {
