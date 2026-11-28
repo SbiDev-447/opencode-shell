@@ -53,7 +53,10 @@ Local `.tsx` edits hot-reload in the TUI. When the entrypoint is replaced,
 OpenCode runs its cleanup routine, which stops polling and aborts in-flight
 requests before mounting the new version.
 
-After editing `cli.json`, restart the TUI so the configuration is re-read.
+OpenCode v2.4.2 watches a valid `cli.json` and applies configuration changes
+live, so no restart is normally required. Restart the TUI only if a
+configuration or runtime limitation prevents the saved change from being
+applied.
 
 ### Disable or remove
 
@@ -116,15 +119,15 @@ percentage used, an optional limit-reached flag, and an optional reset time.
 ### Zen usage
 
 The documented Zen usage export (`7d`, `30d`, and `90d`) requires a Console
-`oc_sk_...` API key with Usage Read permission; this implementation is wired to
-the `30d` range. The documented TUI plugin
+`oc_sk_...` API key with Usage Read permission. The documented TUI plugin
 context does not provide a way to supply that key, and this plugin deliberately
-does not read secrets or call private OpenChamber endpoints. Zen therefore
-displays `Zen: not available`.
+does not read secrets or call private OpenChamber endpoints. The current adapter
+returns `unavailable` without making any request; `30d` is only the intended
+report range if a documented, secret-free route becomes available. Zen
+therefore displays `Zen: not available`.
 
-If a documented, secret-free TUI authentication path becomes available, the
-adapter can be extended to show the official report. Until then, no Zen report
-or balance is fabricated.
+If such a route is added, the adapter can be extended to show the official
+report. Until then, no Zen report or balance is fabricated.
 
 ### Cache-hit percentages
 
@@ -194,6 +197,24 @@ pnpm test:watch
 There is no build step, linter, or formatter configured. The entrypoint is
 loaded as TSX by the host.
 
+The headless TUI smoke test uses OpenTUI's `testRender`, whose native library
+requires Bun `>=1.3.14` or Node.js `>=26.4.0`. Run it with a supported Bun
+runtime:
+
+```sh
+bun ./node_modules/vitest/vitest.mjs run src/tui/UsageSidebar.test.tsx
+```
+
+If only the OpenCode binary is installed, its embedded Bun can run the same
+command:
+
+```sh
+BUN_BE_BUN=1 opencode ./node_modules/vitest/vitest.mjs run src/tui/UsageSidebar.test.tsx
+```
+
+On an older Node.js runtime, the full Vitest run skips only that headless TUI
+smoke and still runs the remaining tests.
+
 Tests run with mocked OpenCode contexts and token data. They do not read
 credentials, call provider APIs, or start a model request.
 
@@ -201,8 +222,9 @@ credentials, call provider APIs, or start a model request.
 
 - **The sidebar block does not appear:** confirm the plugin directory is listed
   in the global `~/.config/opencode/cli.json` under `plugins`, that the path is
-  absolute and points to this directory, and that the TUI was restarted after
-  editing the file.
+  absolute and points to this directory, and that the file is valid and saved.
+  OpenCode v2.4.2 normally applies valid configuration changes live; restart the
+  TUI only if the change is not picked up.
 - **`Go: not available`:** the experimental usage endpoint returned no usable
   Go data for the current workspace/location, or the workspace has no Go usage
   to report.
