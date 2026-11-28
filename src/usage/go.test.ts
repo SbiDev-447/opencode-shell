@@ -69,7 +69,7 @@ describe("fetchGoUsage", () => {
 
     const result = await fetchGoUsage(createContext(limits));
 
-    expect(limits).toHaveBeenCalledWith({ location: DEFAULT_LOCATION });
+    expect(limits).toHaveBeenCalledWith({ location: DEFAULT_LOCATION }, { signal: undefined });
     expect(ready(result).data.windows).toEqual([
       { kind: "rolling", usedPercent: 12.5, limited: false, resetsAt: 111 },
       { kind: "weekly", usedPercent: 40, limited: true, resetsAt: 222 },
@@ -201,6 +201,18 @@ describe("fetchGoUsage", () => {
         resetsAt: 555,
       },
     ]);
+  });
+
+  it("passes the abort signal as the client request option", async () => {
+    const controller = new AbortController();
+    const limits = vi.fn<LimitsMock>(async () => limitsResponse(null));
+
+    await fetchGoUsage(createContext(limits), controller.signal);
+
+    expect(limits).toHaveBeenCalledWith(
+      { location: DEFAULT_LOCATION },
+      { signal: controller.signal },
+    );
   });
 
   it("uses the context location when present and falls back to the default location", async () => {

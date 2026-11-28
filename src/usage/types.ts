@@ -1,6 +1,13 @@
 export type UsageResult<T> =
   | { readonly status: "loading" }
   | { readonly status: "ready"; readonly data: T; readonly fetchedAt: number }
+  | {
+      /** Last successful snapshot, retained after a refresh failure. */
+      readonly status: "stale";
+      readonly data: T;
+      readonly fetchedAt: number;
+      readonly reason: string;
+    }
   | { readonly status: "unavailable"; readonly reason: string }
   | { readonly status: "error"; readonly message: string };
 

@@ -8,7 +8,7 @@ export default Plugin.define({
   async setup(context) {
     return context.ui.slot({
       append: "sidebar.content",
-      render: () => <UsageSidebar />,
+      render: (input) => <UsageSidebar context={context} sessionID={input.sessionID} />,
     });
   },
 });

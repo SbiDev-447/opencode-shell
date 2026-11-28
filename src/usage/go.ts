@@ -82,13 +82,16 @@ function normalizeBudgets(budgets: unknown): readonly ConsoleBudget[] {
     .filter((budget): budget is ConsoleBudget => budget !== null);
 }
 
-export async function fetchGoUsage(context: Context): Promise<UsageResult<GoUsage>> {
+export async function fetchGoUsage(
+  context: Context,
+  signal?: AbortSignal,
+): Promise<UsageResult<GoUsage>> {
   const location = context.location ?? context.data.location.default();
 
   let response: Awaited<ReturnType<typeof context.client.experimental.usage.limits>>;
 
   try {
-    response = await context.client.experimental.usage.limits({ location });
+    response = await context.client.experimental.usage.limits({ location }, { signal });
   } catch {
     return { status: "error", message: REQUEST_ERROR_MESSAGE };
   }
