@@ -127,6 +127,7 @@ export function createRefreshCoordinator(
   let cacheInitialization: Promise<void> | null = null;
   let sessionMetricsFromEvent = false;
   let latestReplyFromEvent = false;
+  let latestReplyGeneration = 0;
 
   function publish(next: UsageSidebarState): void {
     state = next;
@@ -157,7 +158,7 @@ export function createRefreshCoordinator(
     });
   }
 
-  async function loadLatestReply(messageID: string): Promise<void> {
+  async function loadLatestReply(messageID: string, generation: number): Promise<void> {
     const controller = lifecycle;
 
     if (controller === null) {
@@ -172,19 +173,14 @@ export function createRefreshCoordinator(
         { signal },
       );
 
-      if (signal.aborted || !started || message.type !== "assistant") {
+      if (generation !== latestReplyGeneration || signal.aborted || !started) {
         return;
       }
 
-      const usage = toPromptUsage(message.tokens);
-
-      if (usage === undefined) {
-        return;
-      }
-
+      const usage = message.type === "assistant" ? toPromptUsage(message.tokens) : undefined;
       setCache({ latestReply: cacheHitPercent(usage) });
     } catch {
-      // A single message lookup has no error surface; keep the last known rate.
+      // The step already cleared the rate; keep it missing and ignore late failures.
     }
   }
 
@@ -329,14 +325,8 @@ export function createRefreshCoordinator(
           return;
         }
 
-        const usage = toPromptUsage(event.data.tokens);
-
-        if (usage === undefined) {
-          return;
-        }
-
         sessionMetricsFromEvent = true;
-        setCache({ session: cacheHitPercent(usage) });
+        setCache({ session: cacheRate(event.data.tokens) });
       }),
       context.data.on("session.step.ended", (event) => {
         if (event.data.sessionID !== sessionID) {
@@ -344,7 +334,11 @@ export function createRefreshCoordinator(
         }
 
         latestReplyFromEvent = true;
-        void loadLatestReply(event.data.assistantMessageID);
+        latestReplyGeneration += 1;
+        const generation = latestReplyGeneration;
+
+        setCache({ latestReply: null });
+        void loadLatestReply(event.data.assistantMessageID, generation);
       }),
     );
 

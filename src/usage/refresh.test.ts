@@ -403,6 +403,156 @@ describe("createRefreshCoordinator", () => {
     expect(coordinator.getState().cache.latestReply).toBe(25);
   });
 
+  it("clears the session cache rate when a matching usage event has no valid tokens", async () => {
+    const harness = createHarness();
+    const coordinator = create(harness.context);
+
+    coordinator.start();
+    await settle();
+
+    expect(coordinator.getState().cache.session).toBe(60);
+
+    harness.emit("session.usage.updated", {
+      data: { sessionID: SESSION_ID, tokens: promptTokens(100, 900, 0), cost: 0 },
+    });
+
+    expect(coordinator.getState().cache.session).toBe(90);
+
+    harness.emit("session.usage.updated", {
+      data: { sessionID: SESSION_ID, tokens: undefined, cost: 0 },
+    });
+
+    expect(coordinator.getState().cache.session).toBeNull();
+
+    harness.emit("session.usage.updated", {
+      data: { sessionID: SESSION_ID, tokens: promptTokens(100, 900, 0), cost: 0 },
+    });
+
+    expect(coordinator.getState().cache.session).toBe(90);
+
+    harness.emit("session.usage.updated", {
+      data: {
+        sessionID: SESSION_ID,
+        tokens: {
+          input: 100,
+          output: 0,
+          reasoning: 0,
+          cache: { read: Number.NaN, write: 0 },
+        },
+        cost: 0,
+      },
+    });
+
+    expect(coordinator.getState().cache.session).toBeNull();
+  });
+
+  it("clears the latest-reply rate on step end and publishes a valid lookup", async () => {
+    let resolveLookup: (value: unknown) => void = () => undefined;
+    const harness = createHarness({
+      messageGet: () =>
+        new Promise((resolve) => {
+          resolveLookup = resolve;
+        }),
+    });
+    const coordinator = create(harness.context);
+
+    coordinator.start();
+    await settle();
+
+    expect(coordinator.getState().cache.latestReply).toBe(70);
+
+    harness.emit("session.step.ended", {
+      data: { sessionID: SESSION_ID, assistantMessageID: "assistant-2" },
+    });
+
+    expect(coordinator.getState().cache.latestReply).toBeNull();
+
+    resolveLookup({ type: "assistant", tokens: promptTokens(50, 25, 25) });
+    await settle();
+
+    expect(coordinator.getState().cache.latestReply).toBe(25);
+  });
+
+  it("leaves the latest-reply rate missing when a lookup has no tokens or fails", async () => {
+    const lookups: Array<{
+      resolve: (value: unknown) => void;
+      reject: (reason: unknown) => void;
+    }> = [];
+    const harness = createHarness({
+      messageGet: () =>
+        new Promise((resolve, reject) => {
+          lookups.push({ resolve, reject });
+        }),
+    });
+    const coordinator = create(harness.context);
+
+    coordinator.start();
+    await settle();
+
+    expect(coordinator.getState().cache.latestReply).toBe(70);
+
+    harness.emit("session.step.ended", {
+      data: { sessionID: SESSION_ID, assistantMessageID: "assistant-without-tokens" },
+    });
+
+    expect(coordinator.getState().cache.latestReply).toBeNull();
+
+    lookups[0]?.resolve({ type: "assistant" });
+    await settle();
+
+    expect(coordinator.getState().cache.latestReply).toBeNull();
+
+    harness.emit("session.step.ended", {
+      data: { sessionID: SESSION_ID, assistantMessageID: "assistant-lookup-failure" },
+    });
+
+    expect(coordinator.getState().cache.latestReply).toBeNull();
+
+    lookups[1]?.reject(new Error("lookup failed"));
+    await settle();
+
+    expect(coordinator.getState().cache.latestReply).toBeNull();
+  });
+
+  it("ignores a late message lookup from an earlier step", async () => {
+    const pending: Array<{
+      readonly messageID: string;
+      readonly resolve: (value: unknown) => void;
+    }> = [];
+    const harness = createHarness({
+      messageGet: (input) =>
+        new Promise((resolve) => {
+          pending.push({ messageID: input.messageID, resolve });
+        }),
+    });
+    const coordinator = create(harness.context);
+
+    coordinator.start();
+    await settle();
+
+    harness.emit("session.step.ended", {
+      data: { sessionID: SESSION_ID, assistantMessageID: "older-reply" },
+    });
+    harness.emit("session.step.ended", {
+      data: { sessionID: SESSION_ID, assistantMessageID: "newer-reply" },
+    });
+
+    expect(pending.map((lookup) => lookup.messageID)).toEqual([
+      "older-reply",
+      "newer-reply",
+    ]);
+
+    pending[1]?.resolve({ type: "assistant", tokens: promptTokens(50, 25, 25) });
+    await settle();
+
+    expect(coordinator.getState().cache.latestReply).toBe(25);
+
+    pending[0]?.resolve({ type: "assistant", tokens: promptTokens(100, 900, 0) });
+    await settle();
+
+    expect(coordinator.getState().cache.latestReply).toBe(25);
+  });
+
   it("shows a missing cache rate when the prompt token denominator is zero", async () => {
     const harness = createHarness({
       sessionGet: () => Promise.resolve({ tokens: promptTokens(0, 0, 0) }),
